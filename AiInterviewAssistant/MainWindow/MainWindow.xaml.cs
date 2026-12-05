@@ -96,6 +96,10 @@ namespace AiInterviewAssistant
 
         private bool _clipboardQuestionAvailable = false;
 
+        // Prevent the synthetic Ctrl+C used for external selection capture
+        // from being treated as a user-initiated clipboard question.
+        private bool _isCapturingExternalSelection = false;
+
         // =========================================================
         // SETTINGS
         // =========================================================
@@ -995,7 +999,24 @@ namespace AiInterviewAssistant
 
 
                 // =========================================================
-                // 2. NO COPIED QUESTION
+                // 2. TRY TEXT SELECTED IN ANY EXTERNAL APPLICATION
+                // =========================================================
+
+                string selectedText =
+                    await CaptureSelectedTextFromActiveWindowAsync();
+
+                if (!string.IsNullOrWhiteSpace(selectedText))
+                {
+                    Debug.WriteLine(
+                        "ALT + ENTER: Using externally selected text.");
+
+                    await SendQuestion(selectedText);
+
+                    return;
+                }
+
+                // =========================================================
+                // 3. NO SELECTED TEXT
                 //
                 // Continue with the existing Vision / MCQ flow.
                 // =========================================================
@@ -1032,8 +1053,11 @@ namespace AiInterviewAssistant
         {
             try
             {
-                if (!IsVisible)
+                if (!IsVisible ||
+                    _isCapturingExternalSelection)
+                {
                     return;
+                }
 
                 // Only remember that a fresh Ctrl+C happened
                 // while the assistant was visible.
