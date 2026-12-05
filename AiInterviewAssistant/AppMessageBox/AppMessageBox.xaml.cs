@@ -87,7 +87,7 @@ namespace AiInterviewAssistant
                 DispatcherTimer timer =
                     new DispatcherTimer
                     {
-                        Interval = TimeSpan.FromSeconds(1)
+                        Interval = TimeSpan.FromSeconds(20)
                     };
 
                 timer.Tick += (sender, args) =>

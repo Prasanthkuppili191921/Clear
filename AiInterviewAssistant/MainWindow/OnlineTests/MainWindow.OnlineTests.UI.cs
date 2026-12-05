@@ -320,7 +320,7 @@ namespace AiInterviewAssistant
 
                     AppMessage.Show(
                         "Vision AI network error:\n\n" +
-                        ex.Message,
+                        ex.ToString(),
                         "Vision AI",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
@@ -328,6 +328,8 @@ namespace AiInterviewAssistant
             }
             catch (Exception ex)
             {
+                DebugLog("VISION AI FULL ERROR:\n" + ex.ToString());
+
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (questionBubble != null)
@@ -338,8 +340,8 @@ namespace AiInterviewAssistant
                     }
 
                     AppMessage.Show(
-                        "Vision AI error:\n\n" +
-                        ex.Message,
+                        "Vision AI Error:\n\n" +
+                        ex.ToString(),
                         "Vision AI",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
