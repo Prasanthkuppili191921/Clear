@@ -971,18 +971,21 @@ namespace AiInterviewAssistant
         {
             try
             {
-                // =========================================================
-                // 1. CHECK FOR FRESH COPIED QUESTION
-                // =========================================================
-                //
-                // If interviewer question was copied using CTRL+C,
-                // process the clipboard text directly.
-                //
-                // IMPORTANT:
-                // Do NOT show "🔍 Reading question..." for copied questions.
-                //
-                // =========================================================
+                // 1. Try copying currently selected text
+                string selectedText =
+                    await CaptureSelectedTextFromActiveWindowAsync();
 
+                if (!string.IsNullOrWhiteSpace(selectedText))
+                {
+                    // Allow existing clipboard functionality to consume it
+                    _clipboardQuestionAvailable = true;
+                }
+                else
+                {
+                    ClearClipboardQuestionState();
+                }
+
+                // 2. Existing clipboard functionality
                 string clipboardQuestion =
                     ConsumeClipboardQuestion();
 
@@ -991,40 +994,13 @@ namespace AiInterviewAssistant
                     Debug.WriteLine(
                         "ALT + ENTER: Using copied clipboard question.");
 
-                    await SendQuestion(
-                        clipboardQuestion);
-
+                    await SendQuestion(clipboardQuestion);
                     return;
                 }
 
-
-                // =========================================================
-                // 2. TRY TEXT SELECTED IN ANY EXTERNAL APPLICATION
-                // =========================================================
-
-                string selectedText =
-                    await CaptureSelectedTextFromActiveWindowAsync();
-
-                if (!string.IsNullOrWhiteSpace(selectedText))
-                {
-                    Debug.WriteLine(
-                        "ALT + ENTER: Using externally selected text.");
-
-                    await SendQuestion(selectedText);
-
-                    return;
-                }
-
-                // =========================================================
-                // 3. NO SELECTED TEXT
-                //
-                // Continue with the existing Vision / MCQ flow.
-                // =========================================================
-
+                // 3. No selected text -> Existing Vision AI flow
                 if (!TryStartVisionRequest())
-                {
                     return;
-                }
 
                 try
                 {
@@ -1037,9 +1013,7 @@ namespace AiInterviewAssistant
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(
-                    "ALT + ENTER ERROR: " +
-                    ex);
+                Debug.WriteLine("ALT + ENTER ERROR: " + ex);
             }
         }
 

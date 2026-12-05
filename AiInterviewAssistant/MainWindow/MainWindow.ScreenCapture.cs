@@ -619,15 +619,11 @@ namespace AiInterviewAssistant
 
         private async Task<string> CaptureSelectedTextFromActiveWindowAsync()
         {
-            IDataObject previousClipboardData = null;
             uint clipboardSequenceBefore = 0;
-            bool clipboardSnapshotTaken = false;
 
             try
             {
-                // WM_HOTKEY is raised while Alt may still be physically down.
-                // Wait for its release so the synthetic shortcut is Ctrl+C,
-                // not Alt+Ctrl+C.
+                // Wait until Alt key is released
                 for (int attempt = 0; attempt < 40; attempt++)
                 {
                     if ((GetAsyncKeyState(VK_MENU_KEY) & 0x8000) == 0)
@@ -637,14 +633,9 @@ namespace AiInterviewAssistant
                 }
 
                 if ((GetAsyncKeyState(VK_MENU_KEY) & 0x8000) != 0)
-                {
-                    Debug.WriteLine(
-                        "ALT + ENTER: Alt key did not release in time.");
-
                     return null;
-                }
 
-                // Do not send Ctrl+C to this assistant itself.
+                // Get the currently active external window
                 IntPtr foregroundWindow = GetForegroundWindow();
 
                 if (foregroundWindow == IntPtr.Zero)
@@ -654,79 +645,51 @@ namespace AiInterviewAssistant
                     foregroundWindow,
                     out uint foregroundProcessId);
 
+                // Do not send Ctrl+C to assistant window
                 if (foregroundProcessId == (uint)Process.GetCurrentProcess().Id)
                     return null;
 
-                // Keep the user's existing clipboard content and formats.
-                previousClipboardData = Clipboard.GetDataObject();
+                // Record clipboard state before copying
                 clipboardSequenceBefore = GetClipboardSequenceNumber();
-                clipboardSnapshotTaken = true;
 
                 _isCapturingExternalSelection = true;
 
-                // Ask the currently focused external application to copy
-                // its selected text into the clipboard.
+                // Send Ctrl+C
                 keybd_event(VK_CONTROL_KEY, 0, 0, UIntPtr.Zero);
                 keybd_event(VK_C_KEY, 0, 0, UIntPtr.Zero);
+
                 keybd_event(VK_C_KEY, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
                 keybd_event(VK_CONTROL_KEY, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
 
-                // Allow the target application to update the clipboard.
-                await Task.Delay(180);
+                await Task.Delay(250);
 
+                // Clipboard must have changed
                 if (GetClipboardSequenceNumber() == clipboardSequenceBefore)
                 {
-                    Debug.WriteLine(
-                        "ALT + ENTER: No external text selection was copied.");
-
+                    Debug.WriteLine("No selected text detected.");
                     return null;
                 }
 
                 if (!Clipboard.ContainsText())
                     return null;
 
-                string selectedText =
-                    Clipboard.GetText()?.Trim();
+                string selectedText = Clipboard.GetText()?.Trim();
 
-                return string.IsNullOrWhiteSpace(selectedText)
-                    ? null
-                    : selectedText;
+                if (string.IsNullOrWhiteSpace(selectedText))
+                    return null;
+
+                Debug.WriteLine("Selected text copied successfully.");
+
+                return selectedText;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(
-                    "External selected-text capture failed: " + ex);
-
+                Debug.WriteLine("Selected text capture failed: " + ex);
                 return null;
             }
             finally
             {
                 _isCapturingExternalSelection = false;
-
-                // Restore the original clipboard after reading the selection.
-                // This prevents the feature from replacing the user's clipboard.
-                if (clipboardSnapshotTaken &&
-                    GetClipboardSequenceNumber() != clipboardSequenceBefore)
-                {
-                    try
-                    {
-                        if (previousClipboardData != null)
-                        {
-                            Clipboard.SetDataObject(
-                                previousClipboardData,
-                                true);
-                        }
-                        else
-                        {
-                            Clipboard.Clear();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine(
-                            "Clipboard restore failed: " + ex);
-                    }
-                }
             }
         }
 
