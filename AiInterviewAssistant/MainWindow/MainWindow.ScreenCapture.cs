@@ -30,6 +30,32 @@ namespace AiInterviewAssistant
 {
     public partial class MainWindow : Window
     {
+        private const byte VK_MENU_KEY = 0x12;
+        private const byte VK_CONTROL_KEY = 0x11;
+        private const byte VK_C_KEY = 0x43;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int virtualKey);
+
+        [DllImport("user32.dll")]
+        private static extern void keybd_event(
+            byte virtualKey,
+            byte scanCode,
+            uint flags,
+            UIntPtr extraInfo);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(
+            IntPtr windowHandle,
+            out uint processId);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetClipboardSequenceNumber();
+
         // SCREEN CAPTURE, OCR and online-test question extraction.
         [DllImport(
     "dwmapi.dll",
@@ -590,6 +616,120 @@ namespace AiInterviewAssistant
                     stream.ToArray());
             }
         }
+
+        private async Task<string> CaptureSelectedTextFromActiveWindowAsync()
+        {
+            IDataObject previousClipboardData = null;
+            uint clipboardSequenceBefore = 0;
+            bool clipboardSnapshotTaken = false;
+
+            try
+            {
+                // WM_HOTKEY is raised while Alt may still be physically down.
+                // Wait for its release so the synthetic shortcut is Ctrl+C,
+                // not Alt+Ctrl+C.
+                for (int attempt = 0; attempt < 40; attempt++)
+                {
+                    if ((GetAsyncKeyState(VK_MENU_KEY) & 0x8000) == 0)
+                        break;
+
+                    await Task.Delay(15);
+                }
+
+                if ((GetAsyncKeyState(VK_MENU_KEY) & 0x8000) != 0)
+                {
+                    Debug.WriteLine(
+                        "ALT + ENTER: Alt key did not release in time.");
+
+                    return null;
+                }
+
+                // Do not send Ctrl+C to this assistant itself.
+                IntPtr foregroundWindow = GetForegroundWindow();
+
+                if (foregroundWindow == IntPtr.Zero)
+                    return null;
+
+                GetWindowThreadProcessId(
+                    foregroundWindow,
+                    out uint foregroundProcessId);
+
+                if (foregroundProcessId == (uint)Process.GetCurrentProcess().Id)
+                    return null;
+
+                // Keep the user's existing clipboard content and formats.
+                previousClipboardData = Clipboard.GetDataObject();
+                clipboardSequenceBefore = GetClipboardSequenceNumber();
+                clipboardSnapshotTaken = true;
+
+                _isCapturingExternalSelection = true;
+
+                // Ask the currently focused external application to copy
+                // its selected text into the clipboard.
+                keybd_event(VK_CONTROL_KEY, 0, 0, UIntPtr.Zero);
+                keybd_event(VK_C_KEY, 0, 0, UIntPtr.Zero);
+                keybd_event(VK_C_KEY, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(VK_CONTROL_KEY, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+
+                // Allow the target application to update the clipboard.
+                await Task.Delay(180);
+
+                if (GetClipboardSequenceNumber() == clipboardSequenceBefore)
+                {
+                    Debug.WriteLine(
+                        "ALT + ENTER: No external text selection was copied.");
+
+                    return null;
+                }
+
+                if (!Clipboard.ContainsText())
+                    return null;
+
+                string selectedText =
+                    Clipboard.GetText()?.Trim();
+
+                return string.IsNullOrWhiteSpace(selectedText)
+                    ? null
+                    : selectedText;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(
+                    "External selected-text capture failed: " + ex);
+
+                return null;
+            }
+            finally
+            {
+                _isCapturingExternalSelection = false;
+
+                // Restore the original clipboard after reading the selection.
+                // This prevents the feature from replacing the user's clipboard.
+                if (clipboardSnapshotTaken &&
+                    GetClipboardSequenceNumber() != clipboardSequenceBefore)
+                {
+                    try
+                    {
+                        if (previousClipboardData != null)
+                        {
+                            Clipboard.SetDataObject(
+                                previousClipboardData,
+                                true);
+                        }
+                        else
+                        {
+                            Clipboard.Clear();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine(
+                            "Clipboard restore failed: " + ex);
+                    }
+                }
+            }
+        }
+
 
         private string ConsumeClipboardQuestion()
         {
